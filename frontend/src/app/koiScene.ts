@@ -2,15 +2,11 @@ type Pt = [number, number];
 type Key = [time: number, x: number, y: number];
 type Joint = { x: number; y: number; tx: number; ty: number; u: number; w: number };
 
-/** Seconds at which the dragon's whole body is on its orbit; from here the drawing loops. */
-export const ORBIT = 23.1;
-
 /**
  * The Dragon Gate legend as a line drawing: a koi swims, meets a waterfall, climbs it and becomes a dragon.
  * Everything is a function of time: draw(t) paints the same frame for the same t.
- * hero: framed for the landing page, with quiet space for its words. Otherwise the orbit is centred.
  */
-export function koiScene(cv: HTMLCanvasElement, hero: boolean) {
+export function koiScene(cv: HTMLCanvasElement) {
   const g = cv.getContext('2d');
   if (!g) return null;
   const TAU = Math.PI * 2;
@@ -41,9 +37,9 @@ export function koiScene(cv: HTMLCanvasElement, hero: boolean) {
     const W = cv.clientWidth || 1440, H = cv.clientHeight || 880;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    wide = hero && W >= 1280;
-    S = !hero ? Math.min(W / 960, H / 860) : wide ? Math.max(H / 900, W / 1900) : Math.min(W / 690, H / 1500);
-    VW = W / S; VH = H / S; fx = wide ? 0.7 : 0.5; fy = !hero ? 0.5 : wide ? 0.43 : 0.27;
+    wide = W >= 1280;
+    S = wide ? Math.max(H / 900, W / 1900) : Math.min(W / 690, H / 1500);
+    VW = W / S; VH = H / S; fx = wide ? 0.7 : 0.5; fy = wide ? 0.43 : 0.27;
     g.setTransform(dpr * S, 0, 0, dpr * S, 0, 0);
     const lag = wide ? 0 : 210, f0 = FX - 1150 - lag, x0 = f0 - fx * VW * 0.82;
     const K: Key[] = [[-7, x0 - 2000, 30], [0, x0, 10], [1.5, lerp(x0, -400, 0.33), -30], [3, lerp(x0, -400, 0.68), 40], [4.6, -400, 5], [5.7, -318, -4], [6.7, -262, 6], [7.5, -120, 78], [8.2, 25, -20],
@@ -215,7 +211,6 @@ export function koiScene(cv: HTMLCanvasElement, hero: boolean) {
     }
     g.restore();
 
-    if (!hero) return;
     // Clear a quiet space behind the words and the header.
     const fade = (gr: CanvasGradient, a: string, b: string) => { gr.addColorStop(0, a); gr.addColorStop(1, b); g.fillStyle = gr; }, off0 = 'rgba(23,23,25,0)', on = 'rgba(23,23,25,.96)';
     if (wide) fade(g.createRadialGradient(0, VH, VH * 0.45, 0, VH, VH * 0.76), on, off0); else fade(g.createLinearGradient(0, VH * 0.44, 0, VH * 0.56), off0, NIGHT);

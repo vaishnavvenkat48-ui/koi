@@ -7,7 +7,7 @@ import { useKoi } from "./useKoi";
 
 export function Hero({ button }: { button: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const replay = useKoi(canvas, true);
+  const replay = useKoi(canvas);
   return (
     <section className="relative -mx-5 h-svh max-h-[1100px] min-h-[720px] overflow-hidden md:-mx-10">
       <canvas ref={canvas} role="img" className="absolute inset-0 h-full w-full"

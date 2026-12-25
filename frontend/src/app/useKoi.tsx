@@ -1,19 +1,18 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
-import { koiScene, ORBIT } from "./koiScene";
+import { koiScene } from "./koiScene";
 
 /** Plays the koi drawing on a canvas. Returns a function that starts it again. */
-export function useKoi(canvas: RefObject<HTMLCanvasElement | null>, hero: boolean) {
+export function useKoi(canvas: RefObject<HTMLCanvasElement | null>) {
   const restart = useRef(() => {});
   useEffect(() => {
     const el = canvas.current;
-    const scene = el && koiScene(el, hero);
+    const scene = el && koiScene(el);
     if (!scene) return;
-    const start = hero ? 0 : ORBIT;
-    const still = hero ? 18.1 : ORBIT + 3.6;
+    const still = 18.1; // the dragon at the moon, for visitors who turn motion off
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let clock = start, last = 0, raf = 0, visible = true;
+    let clock = 0, last = 0, raf = 0, visible = true;
 
     const paint = () => scene.draw(reduced.matches ? still : clock);
     const frame = (now: number) => {
@@ -29,7 +28,7 @@ export function useKoi(canvas: RefObject<HTMLCanvasElement | null>, hero: boolea
       if (reduced.matches) paint();
       else raf = requestAnimationFrame(frame);
     };
-    restart.current = () => { clock = start; paint(); };
+    restart.current = () => { clock = 0; paint(); };
 
     const resized = new ResizeObserver(() => { scene.resize(); paint(); });
     const seen = new IntersectionObserver((entries) => { visible = entries[entries.length - 1].isIntersecting; });
@@ -43,13 +42,6 @@ export function useKoi(canvas: RefObject<HTMLCanvasElement | null>, hero: boolea
       seen.disconnect();
       reduced.removeEventListener("change", play);
     };
-  }, [canvas, hero]);
+  }, [canvas]);
   return () => restart.current();
-}
-
-/** The finished dragon circling the moon, as decoration. */
-export function Dragon() {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useKoi(canvas, false);
-  return <canvas ref={canvas} aria-hidden="true" className="absolute inset-0 h-full w-full" />;
 }
