@@ -21,6 +21,9 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any, Iterable, Iterator
 
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
 from .config import settings
 
 SCHEMA = """
@@ -170,27 +173,6 @@ CREATE TABLE IF NOT EXISTS data_ingestion_logs (
 );
 CREATE INDEX IF NOT EXISTS ix_ingest_symbol ON data_ingestion_logs(symbol, started_at);
 
-CREATE TABLE IF NOT EXISTS analysis_reports (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    symbol      TEXT NOT NULL,
-    created_at  TEXT NOT NULL,
-    outlook     TEXT,
-    title       TEXT,
-    payload     TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS watchlists (
-    name      TEXT NOT NULL DEFAULT 'default',
-    symbol    TEXT NOT NULL,
-    added_at  TEXT NOT NULL,
-    PRIMARY KEY (name, symbol)
-);
-
-CREATE TABLE IF NOT EXISTS recent_views (
-    symbol     TEXT PRIMARY KEY,
-    viewed_at  TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS cached_analysis (
     symbol       TEXT NOT NULL,
     kind         TEXT NOT NULL,
@@ -207,6 +189,44 @@ CREATE TABLE IF NOT EXISTS kv_cache (
 );
 """
 
+# What belongs to people rather than to companies. Lives in PostgreSQL when KOI_DATABASE_URL is set, because the free
+# host wipes its disk. `owner` and `name` hold the user id, or 'default' when accounts are off.
+USER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id             {id},
+    email          TEXT NOT NULL UNIQUE,
+    password_hash  TEXT NOT NULL,
+    created_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash  TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    expires_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS analysis_reports (
+    id          {id},
+    symbol      TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    outlook     TEXT,
+    title       TEXT,
+    payload     TEXT NOT NULL,
+    owner       TEXT NOT NULL DEFAULT 'default'
+);
+CREATE TABLE IF NOT EXISTS watchlists (
+    name      TEXT NOT NULL DEFAULT 'default',
+    symbol    TEXT NOT NULL,
+    added_at  TEXT NOT NULL,
+    PRIMARY KEY (name, symbol)
+);
+CREATE TABLE IF NOT EXISTS recently_viewed (
+    owner      TEXT NOT NULL,
+    symbol     TEXT NOT NULL,
+    viewed_at  TEXT NOT NULL,
+    PRIMARY KEY (owner, symbol)
+);
+"""
+
+_pool: ConnectionPool | None = None
 _local = threading.local()
 _init_lock = threading.Lock()
 _initialised = False
@@ -233,9 +253,44 @@ def init_db() -> None:
             return
         conn = _connect()
         conn.executescript(SCHEMA)
+        if settings.database_url:
+            _open_pool()
+        else:
+            conn.executescript(USER_SCHEMA.replace("{id}", "INTEGER PRIMARY KEY AUTOINCREMENT"))
+            _upgrade_sqlite(conn)
         conn.commit()
         conn.close()
         _initialised = True
+
+
+def _upgrade_sqlite(conn: sqlite3.Connection) -> None:
+    """Bring a database made before accounts existed up to date, keeping its reports and history."""
+    if "owner" not in {r["name"] for r in conn.execute("PRAGMA table_info(analysis_reports)")}:
+        conn.execute("ALTER TABLE analysis_reports ADD COLUMN owner TEXT NOT NULL DEFAULT 'default'")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='recent_views'").fetchone():
+        conn.execute("INSERT OR IGNORE INTO recently_viewed SELECT 'default', symbol, viewed_at FROM recent_views")
+
+
+def _open_pool() -> None:
+    global _pool
+    # The database sleeps when idle, so connections are tested before use. Its pooler does not keep prepared statements.
+    _pool = ConnectionPool(settings.database_url, min_size=1, max_size=5, check=ConnectionPool.check_connection,
+                           kwargs={"row_factory": dict_row, "prepare_threshold": None}, open=True)
+    with _pool.connection() as conn:
+        for statement in USER_SCHEMA.replace("{id}", "INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY").split(";"):
+            if statement.strip():
+                conn.execute(statement)
+
+
+def user_rows(sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
+    """Run one statement on the user tables and return its rows (none for a plain write)."""
+    init_db()
+    if _pool:
+        with _pool.connection() as conn:
+            cur = conn.execute(sql.replace("?", "%s"), tuple(params))
+            return cur.fetchall() if cur.description else []
+    with tx() as conn:
+        return [dict(r) for r in conn.execute(sql, tuple(params)).fetchall()]
 
 
 def get_conn() -> sqlite3.Connection:

@@ -151,8 +151,6 @@ def profile_of(symbol: str) -> str:
     return reference.profile_for_industry(c.get("sector"), c.get("industry"))
 
 
-def record_view(symbol: str) -> None:
-    db.execute(
-        "INSERT INTO recent_views (symbol, viewed_at) VALUES (?,?) ON CONFLICT(symbol) DO UPDATE SET viewed_at=excluded.viewed_at",
-        (symbol, db.now_iso()),
-    )
+def record_view(owner: str, symbol: str) -> None:
+    db.user_rows("INSERT INTO recently_viewed (owner, symbol, viewed_at) VALUES (?,?,?) "
+                 "ON CONFLICT (owner, symbol) DO UPDATE SET viewed_at=excluded.viewed_at", (owner, symbol, db.now_iso()))

@@ -11,5 +11,5 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
-      - key: KOI_PASSWORD
-        generateValue: true
+      - key: KOI_DATABASE_URL
+        sync: false

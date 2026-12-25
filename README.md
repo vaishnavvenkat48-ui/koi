@@ -105,7 +105,7 @@ Tables:
 - `financial_fact_revisions`, `financial_ratios`
 - `market_snapshot`, `market_prices`, `shareholding`
 - `company_filings`, `data_sources`, `data_ingestion_logs`
-- `analysis_reports`, `watchlists`, `recent_views`, `cached_analysis`, `kv_cache`
+- `analysis_reports`, `watchlists`, `recently_viewed`, `users`, `sessions`, `cached_analysis`, `kv_cache`
 
 ## Installation
 
@@ -149,18 +149,21 @@ uv run pytest
 
 ## Deployment
 
-- **Backend:** Render, from `render.yaml`. Render generates `KOI_PASSWORD`; read it in the service's Environment tab.
-  The free plan has no persistent disk, so saved reports, the watchlist and loaded data are lost on restart.
+- **Backend:** Render, from `render.yaml`. Set `KOI_DATABASE_URL` to a PostgreSQL address (Neon's free
+  plan works) in the service's Environment tab; accounts, watchlists and saved reports live there. The free plan has no
+  persistent disk, so loaded company data is fetched again after a restart.
 - **Frontend:** Vercel, project root `frontend/`, with `KOI_BACKEND_URL` set to the Render URL.
 
-Visitors see the landing page at `/` and sign in at `/login`. The session lasts 30 days; changing `KOI_PASSWORD`
-signs everyone out.
+Visitors see the landing page at `/` and can create an account at `/signup` or sign in at `/login`. A session
+lasts 30 days. Limits on sign-ups, sign-in tries and data loading are in `koi/accounts.py` and `koi/api.py`. There is no
+password reset yet. Locally, KOI runs without accounts.
 
 ## API endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | DB, worker and LLM status |
+| POST | `/api/signup`, `/api/login`, `/api/logout` | Accounts (only when hosted) |
 | GET | `/api/search?q=` | Search by name, NSE symbol or ISIN |
 | GET | `/api/home` | Popular, recent, watchlist, reports, sectors |
 | GET | `/api/market/overview` | NIFTY 50, SENSEX, NIFTY Bank, NIFTY IT (cached 15 min) |

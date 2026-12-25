@@ -2,6 +2,8 @@
 // the frontend never fabricates or computes financial figures beyond display formatting.
 
 export const API_BASE = process.env.NEXT_PUBLIC_KOI_API ?? "http://127.0.0.1:8000";
+// The hosted site forwards /api itself (see next.config.ts) and is the only place with accounts.
+export const HOSTED = API_BASE === "";
 
 // Backend payloads are large, evolving JSON documents; they are typed loosely on purpose.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -20,7 +22,7 @@ async function request<T = Json>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, `Cannot reach the KOI backend at ${API_BASE}. Is it running?`);
   }
-  if (res.status === 401 && path !== "/api/login") {
+  if (res.status === 401 && !["/api/login", "/api/signup"].includes(path)) {
     // No session, or an expired one: sign in, then come back to this screen.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- not a component; a full load drops stale state
     window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
@@ -43,7 +45,9 @@ export type Mode = "beginner" | "intermediate" | "advanced";
 
 export const api = {
   health: () => request("/api/health"),
-  login: (password: string) => request("/api/login", { method: "POST", body: JSON.stringify({ password }) }),
+  signup: (email: string, password: string) => request("/api/signup", { method: "POST", body: JSON.stringify({ email, password }) }),
+  login: (email: string, password: string) => request("/api/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  logout: () => request("/api/logout", { method: "POST" }),
   home: () => request("/api/home"),
   search: (q: string) => request(`/api/search?q=${encodeURIComponent(q)}`),
   market: () => request("/api/market/overview"),

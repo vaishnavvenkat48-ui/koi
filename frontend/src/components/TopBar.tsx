@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { api, HOSTED } from "@/lib/api";
 import { useMode } from "@/lib/mode";
 import { SearchBox } from "./SearchBox";
 
@@ -89,6 +91,24 @@ const MODES = [
   { key: "advanced", label: "Advanced" },
 ] as const;
 
+function SignOut() {
+  const [failed, setFailed] = useState(false);
+  async function signOut() {
+    try {
+      await api.logout();
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load drops this account's cached pages
+      window.location.assign("/");
+    } catch {
+      setFailed(true);
+    }
+  }
+  return (
+    <button type="button" onClick={signOut} className="h-12 shrink-0 text-[13px] text-ink-400 transition-colors hover:text-ink-200">
+      <span role="status">{failed ? "Try again" : "Sign out"}</span>
+    </button>
+  );
+}
+
 export function TopBar() {
   const { mode, setMode } = useMode();
   const path = usePathname();
@@ -119,6 +139,7 @@ export function TopBar() {
             </button>
           ))}
         </div>
+        {HOSTED && <SignOut />}
       </div>
     </header>
   );

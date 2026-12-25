@@ -36,8 +36,10 @@ class Settings:
     cors_origins: tuple[str, ...] = tuple(
         o.strip() for o in os.getenv("KOI_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if o.strip()
     )
-    # When set, every endpoint except /api/health and /api/login needs a session cookie from /api/login.
-    password: str = os.getenv("KOI_PASSWORD", "")
+    # PostgreSQL for accounts, watchlists and saved reports. Without it they share the SQLite file.
+    database_url: str = os.getenv("KOI_DATABASE_URL", "").strip()
+    # When on, everything except health, sign-up and sign-in needs a session. Off by default for local use.
+    accounts: bool = bool(os.getenv("KOI_ACCOUNTS") or os.getenv("KOI_DATABASE_URL"))
     # DCF defaults (all user-overridable per request). These are assumptions, not data.
     dcf_risk_free: float = _float("KOI_DCF_RISK_FREE", 0.07)
     dcf_equity_risk_premium: float = _float("KOI_DCF_ERP", 0.06)

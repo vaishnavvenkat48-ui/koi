@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-// Hosted: the browser calls /api on this site and Next.js forwards it, so the backend's password prompt works.
+// Hosted: the browser calls /api on this site and Next.js forwards it, so the session cookie belongs to this site.
 const backend = process.env.KOI_BACKEND_URL;
 
 const nextConfig: NextConfig = {

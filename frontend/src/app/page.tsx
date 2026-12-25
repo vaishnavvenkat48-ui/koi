@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { HOSTED } from "@/lib/api";
 import { Demo } from "./Demo";
 import { Hero } from "./Hero";
 
@@ -52,7 +53,7 @@ export default function Landing() {
 
       <footer className="flex flex-wrap items-center justify-between gap-5 pb-9 pt-28 lg:pt-40">
         <p className="text-[15px] text-ink-300">KOI, research on Indian companies. Figures from Yahoo Finance. Not financial advice.</p>
-        <Link href="/discover" className={BUTTON}>Open KOI</Link>
+        <Link href={HOSTED ? "/signup" : "/discover"} className={BUTTON}>{HOSTED ? "Create an account" : "Open KOI"}</Link>
       </footer>
     </div>
   );

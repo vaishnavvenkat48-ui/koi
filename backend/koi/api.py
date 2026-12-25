@@ -3,23 +3,20 @@
 from __future__ import annotations
 
 import csv
-import hashlib
-import hmac
 import io
 import logging
 import math
 import os
-import time
-from collections import deque
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import companies, db, ingest, reference, report, workers
+from . import accounts, companies, db, ingest, reference, report, workers
 from .agent import llm
 from .analysis import engine
 from .analysis import metrics as M
@@ -34,8 +31,8 @@ log = logging.getLogger("koi.api")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if os.getenv("RENDER") and not settings.password:
-        raise RuntimeError("KOI_PASSWORD must be set on a public host")
+    if os.getenv("RENDER") and not settings.database_url:
+        raise RuntimeError("KOI_DATABASE_URL must be set on a public host")
     db.init_db()
     companies.seed_reference()
     _seed_sources()
@@ -51,40 +48,61 @@ app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), al
 
 
 SESSION_COOKIE = "koi_session"
-SESSION_DAYS = 30
-_failed_logins: deque[float] = deque(maxlen=10)
-
-
-def _session_token() -> str:
-    # shortcut: one token per password, so changing KOI_PASSWORD signs everyone out; add a table for real accounts.
-    return hmac.new(settings.password.encode(), b"koi-session", hashlib.sha256).hexdigest()
+OPEN_PATHS = ("/api/health", "/api/login", "/api/signup", "/api/logout")
 
 
 @app.middleware("http")
 async def require_sign_in(request: Request, call_next):
-    # /api/health stays open for the host's health check.
-    if settings.password and request.url.path not in ("/api/health", "/api/login"):
-        cookie = request.cookies.get(SESSION_COOKIE, "")
-        if not hmac.compare_digest(cookie.encode(), _session_token().encode()):
+    request.state.owner = "default"
+    if settings.accounts and request.url.path not in OPEN_PATHS:
+        owner = await run_in_threadpool(accounts.owner_of, request.cookies.get(SESSION_COOKIE, ""))
+        if not owner:
             return JSONResponse({"detail": "Sign in required"}, 401)
+        request.state.owner = owner
     return await call_next(request)
 
 
-class LoginReq(BaseModel):
+def _owner(request: Request) -> str:
+    return request.state.owner
+
+
+Owner = Annotated[str, Depends(_owner)]
+
+
+def _limit_use(owner: str, action: str, most: int) -> None:
+    """Hourly limits per account, so one visitor cannot use up the server or the data source."""
+    if settings.accounts:
+        accounts.limit(f"{action}:{owner}", most, 3600, "You have reached this hour's limit. Try again later.")
+
+
+class Credentials(BaseModel):
+    email: str = Field(max_length=254)
     password: str = Field(max_length=200)
 
 
-@app.post("/api/login")
-def login(body: LoginReq) -> JSONResponse:
-    if len(_failed_logins) == _failed_logins.maxlen and time.monotonic() - _failed_logins[0] < 60:
-        raise HTTPException(429, "Too many wrong passwords. Wait a minute and try again.")
-    if settings.password and not hmac.compare_digest(body.password.encode(), settings.password.encode()):
-        _failed_logins.append(time.monotonic())
-        raise HTTPException(401, "That password is not right.")
+def _signed_in(token: str) -> JSONResponse:
     res = ok({"signed_in": True})
-    if settings.password:
-        res.set_cookie(SESSION_COOKIE, _session_token(), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax",
-                       secure=bool(os.getenv("RENDER")))
+    res.set_cookie(SESSION_COOKIE, token, max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite="lax",
+                   secure=bool(os.getenv("RENDER")))
+    return res
+
+
+@app.post("/api/signup")
+def signup(body: Credentials, request: Request) -> JSONResponse:
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return _signed_in(accounts.sign_up(body.email, body.password, forwarded or (request.client and request.client.host) or ""))
+
+
+@app.post("/api/login")
+def login(body: Credentials) -> JSONResponse:
+    return _signed_in(accounts.sign_in(body.email, body.password))
+
+
+@app.post("/api/logout")
+def logout(request: Request) -> JSONResponse:
+    accounts.sign_out(request.cookies.get(SESSION_COOKIE, ""))
+    res = ok({"signed_in": False})
+    res.delete_cookie(SESSION_COOKIE)
     return res
 
 
@@ -170,14 +188,14 @@ def _cards(symbols: list[str]) -> list[dict[str, Any]]:
 
 
 @app.get("/api/home")
-def home() -> JSONResponse:
-    recent = [r["symbol"] for r in db.query("SELECT symbol FROM recent_views ORDER BY viewed_at DESC LIMIT 8")]
-    watch = [r["symbol"] for r in db.query("SELECT symbol FROM watchlists WHERE name='default' ORDER BY added_at DESC")]
+def home(owner: Owner) -> JSONResponse:
+    recent = [r["symbol"] for r in db.user_rows("SELECT symbol FROM recently_viewed WHERE owner=? "
+                                                "ORDER BY viewed_at DESC LIMIT 8", (owner,))]
     return ok({
         "popular": _cards(reference.POPULAR),
         "recent": _cards(recent),
-        "watchlist": _cards(watch),
-        "reports": report.list_saved()[:8],
+        "watchlist": _cards(_watched(owner)),
+        "reports": report.list_saved(owner)[:8],
         "sectors": sectors_list(),
     })
 
@@ -204,7 +222,8 @@ def sector(key: str) -> JSONResponse:
 
 
 @app.post("/api/sectors/{key}/load")
-def sector_load(key: str) -> JSONResponse:
+def sector_load(key: str, owner: Owner) -> JSONResponse:
+    _limit_use(owner, "sector", 10)
     syms = [r["symbol"] for r in db.query("SELECT symbol FROM sector_peers WHERE sector_key=? ORDER BY rank", (key,))]
     if not syms:
         raise HTTPException(404, "Unknown sector")
@@ -248,12 +267,13 @@ def market_overview() -> JSONResponse:
 
 
 @app.post("/api/companies/{symbol}/analyze")
-def analyze(symbol: str, force: bool = False) -> JSONResponse:
+def analyze(symbol: str, owner: Owner, force: bool = False) -> JSONResponse:
     s = _symbol(symbol)
+    _limit_use(owner, "refresh" if force else "analyze", 10 if force else 120)
     if not companies.get(s):
         # Unknown to the master list: still try the source; ingestion validates the symbol.
         log.info("symbol %s not in company master; attempting source lookup", s)
-    companies.record_view(s)
+    companies.record_view(owner, s)
     return ok(workers.request_company(s, force=force))
 
 
@@ -381,71 +401,82 @@ def company_report(symbol: str, mode: str = "beginner", llm_narrative: bool = Fa
     return ok(report.for_mode(r, mode))
 
 
+MAX_REPORTS = 30  # per account; a report is large and the free database is small
+
+
 class SaveReq(BaseModel):
     llm_narrative: bool = False
 
 
 @app.post("/api/companies/{symbol}/reports")
-def save_report(symbol: str, body: SaveReq | None = None) -> JSONResponse:
+def save_report(symbol: str, owner: Owner, body: SaveReq | None = None) -> JSONResponse:
     s = _symbol(symbol)
+    if settings.accounts and len(report.list_saved(owner)) >= MAX_REPORTS:
+        raise HTTPException(409, f"You have {MAX_REPORTS} saved reports, the most KOI keeps. Delete one first.")
     r = report.build(s, use_llm=bool(body and body.llm_narrative), mode="advanced")
     if not r.get("ready"):
         raise HTTPException(409, r.get("reason") or "No data")
-    return ok({"id": report.save(r)})
+    return ok({"id": report.save(owner, r)})
 
 
 @app.get("/api/reports")
-def reports(symbol: str | None = None) -> JSONResponse:
-    return ok({"reports": report.list_saved(_symbol(symbol) if symbol else None)})
+def reports(owner: Owner, symbol: str | None = None) -> JSONResponse:
+    return ok({"reports": report.list_saved(owner, _symbol(symbol) if symbol else None)})
 
 
 @app.get("/api/reports/compare")
-def reports_compare(a: int, b: int) -> JSONResponse:
-    res = report.compare(a, b)
+def reports_compare(a: int, b: int, owner: Owner) -> JSONResponse:
+    res = report.compare(owner, a, b)
     if not res:
         raise HTTPException(404, "Report not found")
     return ok(res)
 
 
 @app.get("/api/reports/{report_id}")
-def report_get(report_id: int, mode: str = "advanced") -> JSONResponse:
-    r = report.get_saved(report_id)
+def report_get(report_id: int, owner: Owner, mode: str = "advanced") -> JSONResponse:
+    r = report.get_saved(owner, report_id)
     if not r:
         raise HTTPException(404, "Report not found")
     return ok(report.for_mode(r, _mode(mode)))
 
 
 @app.delete("/api/reports/{report_id}")
-def report_delete(report_id: int) -> JSONResponse:
-    db.execute("DELETE FROM analysis_reports WHERE id=?", (report_id,))
+def report_delete(report_id: int, owner: Owner) -> JSONResponse:
+    db.user_rows("DELETE FROM analysis_reports WHERE id=? AND owner=?", (report_id, owner))
     return ok({"deleted": report_id})
 
 
 # ------------------------------------------------------------------ watchlist & compare
 
 
+def _watched(owner: str) -> list[str]:
+    return [r["symbol"] for r in db.user_rows("SELECT symbol FROM watchlists WHERE name=? ORDER BY added_at DESC", (owner,))]
+
+
 @app.get("/api/watchlist")
-def watchlist() -> JSONResponse:
-    syms = [r["symbol"] for r in db.query("SELECT symbol FROM watchlists WHERE name='default' ORDER BY added_at DESC")]
-    return ok({"items": _cards(syms)})
+def watchlist(owner: Owner) -> JSONResponse:
+    return ok({"items": _cards(_watched(owner))})
 
 
 @app.post("/api/watchlist/{symbol}")
-def watch_add(symbol: str) -> JSONResponse:
+def watch_add(symbol: str, owner: Owner) -> JSONResponse:
     s = _symbol(symbol)
-    db.execute("INSERT OR IGNORE INTO watchlists (name, symbol, added_at) VALUES ('default', ?, ?)", (s, db.now_iso()))
+    _limit_use(owner, "watch", 120)
+    db.user_rows("INSERT INTO watchlists (name, symbol, added_at) VALUES (?,?,?) ON CONFLICT (name, symbol) DO NOTHING",
+                 (owner, s, db.now_iso()))
     return ok({"added": s})
 
 
 @app.delete("/api/watchlist/{symbol}")
-def watch_remove(symbol: str) -> JSONResponse:
+def watch_remove(symbol: str, owner: Owner) -> JSONResponse:
     s = _symbol(symbol)
-    db.execute("DELETE FROM watchlists WHERE name='default' AND symbol=?", (s,))
+    db.user_rows("DELETE FROM watchlists WHERE name=? AND symbol=?", (owner, s))
     return ok({"removed": s})
 
 
 @app.get("/api/compare")
-def compare(symbols: str = Query(..., max_length=200)) -> JSONResponse:
+def compare(owner: Owner, symbols: str = Query(..., max_length=200)) -> JSONResponse:
+    _limit_use(owner, "compare", 120)
     from .analysis.peers import COLUMNS, snapshot_row
     syms = [_symbol(x) for x in symbols.split(",") if x.strip()][:6]
     for s in syms:

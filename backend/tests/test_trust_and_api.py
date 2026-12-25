@@ -1,13 +1,15 @@
 """Evidence gating, confidence caps and API smoke tests. SYNTHETIC fixtures only; no network, no LLM."""
 
 import os
+import sqlite3
 import tempfile
-from collections import deque
 from dataclasses import replace
+from uuid import uuid4
 
 os.environ.setdefault("KOI_DB_PATH", os.path.join(tempfile.mkdtemp(), "test.db"))
 os.environ["KOI_OLLAMA_URL"] = "http://127.0.0.1:9"  # nothing listens here: forces the no-LLM path
 
+import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from koi import db  # noqa: E402
@@ -118,23 +120,86 @@ def test_input_validation():
     assert client.post("/api/companies/SYNTH/dcf", json={"beta": 50}).status_code == 422
 
 
-def test_password_protects_everything_but_health(monkeypatch):
+@pytest.fixture
+def hosted(monkeypatch):
+    """A site with accounts on. Returns a function that opens a new visitor."""
     db.init_db()
-    monkeypatch.setattr("koi.api.settings", replace(settings, password="s3cret"))
-    c = TestClient(app)
+    monkeypatch.setattr("koi.api.settings", replace(settings, accounts=True))
+    monkeypatch.setattr("koi.accounts._hits", {})
+    monkeypatch.setattr("koi.workers.queue.submit", lambda s, *a, **k: {"symbol": s, "status": "queued"})
+    return lambda: TestClient(app)
+
+
+def _join(visitor, email=None, password="a long password"):
+    return visitor.post("/api/signup", json={"email": email or f"{uuid4().hex}@example.com", "password": password})
+
+
+def test_accounts_protect_everything_but_health(hosted):
+    c = hosted()
     assert c.get("/api/health").status_code == 200
     assert c.get("/api/sectors").status_code == 401 and c.get("/docs").status_code == 401
     assert c.get("/api/sectors", headers={"Cookie": "koi_session=forged"}).status_code == 401
-    assert c.post("/api/login", json={"password": "wrong"}).status_code == 401
-    signed_in = c.post("/api/login", json={"password": "s3cret"})
-    assert signed_in.status_code == 200 and "HttpOnly" in signed_in.headers["set-cookie"]
+    joined = _join(c)
+    assert joined.status_code == 200 and "HttpOnly" in joined.headers["set-cookie"]
     assert c.get("/api/sectors").status_code == 200
 
 
-def test_repeated_wrong_passwords_are_blocked(monkeypatch):
-    monkeypatch.setattr("koi.api.settings", replace(settings, password="s3cret"))
-    monkeypatch.setattr("koi.api._failed_logins", deque(maxlen=3))
-    c = TestClient(app)
-    codes = [c.post("/api/login", json={"password": "wrong"}).status_code for _ in range(4)]
-    assert codes == [401, 401, 401, 429]
-    assert c.post("/api/login", json={"password": "s3cret"}).status_code == 429
+def test_sign_up_sign_in_and_sign_out(hosted):
+    a, b = hosted(), hosted()
+    email = f"{uuid4().hex}@example.com"
+    assert _join(a, email, "short").status_code == 422 and _join(a, "not-an-email").status_code == 422
+    assert _join(a, "nul\0@example.com").status_code == 422
+    assert _join(a, f"  {email.upper()} ").status_code == 200
+    assert _join(b, email).status_code == 409 and b.get("/api/sectors").status_code == 401
+    assert b.post("/api/login", json={"email": email, "password": "wrong password"}).status_code == 401
+    assert b.post("/api/login", json={"email": "nobody@example.com", "password": "wrong password"}).status_code == 401
+    assert b.post("/api/login", json={"email": email, "password": "a long password"}).status_code == 200
+    old = b.cookies["koi_session"]
+    assert b.post("/api/logout").status_code == 200
+    assert hosted().get("/api/sectors", headers={"Cookie": f"koi_session={old}"}).status_code == 401
+    assert a.get("/api/sectors").status_code == 200  # signing out elsewhere leaves this session alone
+    stored = db.user_rows("SELECT password_hash FROM users WHERE email=?", (email,))[0]["password_hash"]
+    assert "a long password" not in stored
+    db.user_rows("UPDATE sessions SET expires_at=? WHERE expires_at > ?", ("2020-01-01T00:00:00+00:00", db.now_iso()))
+    assert a.get("/api/sectors").status_code == 401
+
+
+def test_each_account_sees_only_its_own_things(hosted):
+    _seed()
+    a, b = hosted(), hosted()
+    _join(a), _join(b)
+    a.post("/api/watchlist/SYNTH"), a.post("/api/watchlist/SYNTH"), a.post("/api/companies/SYNTH/analyze")
+    report_id = a.post("/api/companies/SYNTH/reports").json()["id"]
+    mine, theirs = a.get("/api/home").json(), b.get("/api/home").json()
+    assert [len(mine[k]) for k in ("watchlist", "recent", "reports")] == [1, 1, 1]
+    assert [len(theirs[k]) for k in ("watchlist", "recent", "reports")] == [0, 0, 0]
+    assert b.get(f"/api/reports/{report_id}").status_code == 404
+    assert b.get(f"/api/reports/compare?a={report_id}&b={report_id}").status_code == 404
+    b.delete(f"/api/reports/{report_id}"), b.delete("/api/watchlist/SYNTH")
+    assert a.get(f"/api/reports/{report_id}").status_code == 200 and len(a.get("/api/watchlist").json()["items"]) == 1
+    assert a.get(f"/api/reports/compare?a={report_id}&b={report_id}").status_code == 200
+    a.delete(f"/api/reports/{report_id}"), a.delete("/api/watchlist/SYNTH")
+    assert a.get("/api/reports").json()["reports"] == [] and a.get("/api/watchlist").json()["items"] == []
+
+
+def test_limits(hosted):
+    c = hosted()
+    email = f"{uuid4().hex}@example.com"
+    tries = [c.post("/api/login", json={"email": email, "password": "wrong password"}).status_code for _ in range(11)]
+    assert tries == [401] * 10 + [429]
+    assert [_join(c).status_code for _ in range(11)] == [200] * 10 + [429]
+    refresh = [c.post("/api/companies/SYNTH/analyze?force=true").status_code for _ in range(11)]
+    assert refresh == [200] * 10 + [429]
+
+
+def test_database_from_before_accounts_keeps_its_reports():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript("CREATE TABLE analysis_reports (id INTEGER PRIMARY KEY, symbol TEXT, created_at TEXT, outlook TEXT, "
+                       "title TEXT, payload TEXT); INSERT INTO analysis_reports (symbol) VALUES ('TCS'); "
+                       "CREATE TABLE recent_views (symbol TEXT, viewed_at TEXT); INSERT INTO recent_views VALUES ('TCS', 'x');")
+    conn.executescript(db.USER_SCHEMA.replace("{id}", "INTEGER PRIMARY KEY AUTOINCREMENT"))
+    for _ in range(2):
+        db._upgrade_sqlite(conn)
+    assert conn.execute("SELECT owner FROM analysis_reports").fetchall()[0]["owner"] == "default"
+    assert len(conn.execute("SELECT * FROM recently_viewed WHERE owner='default'").fetchall()) == 1

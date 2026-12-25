@@ -176,29 +176,32 @@ def for_mode(report: dict[str, Any], mode: str) -> dict[str, Any]:
 # -------------------------------------------------------------- saved reports
 
 
-def save(report: dict[str, Any]) -> int:
-    return db.execute(
-        "INSERT INTO analysis_reports (symbol, created_at, outlook, title, payload) VALUES (?,?,?,?,?)",
-        (report["symbol"], report["generated_at"], report["outlook"]["label"],
-         f"{report['company']['name']} research report", json.dumps(report, default=str)))
+def save(owner: str, report: dict[str, Any]) -> int:
+    return db.user_rows(
+        "INSERT INTO analysis_reports (owner, symbol, created_at, outlook, title, payload) VALUES (?,?,?,?,?,?) "
+        "RETURNING id",
+        (owner, report["symbol"], report["generated_at"], report["outlook"]["label"],
+         f"{report['company']['name']} research report", json.dumps(report, default=str)))[0]["id"]
 
 
-def list_saved(symbol: str | None = None) -> list[dict[str, Any]]:
+def list_saved(owner: str, symbol: str | None = None) -> list[dict[str, Any]]:
     if symbol:
-        return db.query("SELECT id, symbol, created_at, outlook, title FROM analysis_reports WHERE symbol=? "
-                        "ORDER BY id DESC", (symbol,))
-    return db.query("SELECT id, symbol, created_at, outlook, title FROM analysis_reports ORDER BY id DESC LIMIT 100")
+        return db.user_rows("SELECT id, symbol, created_at, outlook, title FROM analysis_reports WHERE owner=? "
+                            "AND symbol=? ORDER BY id DESC", (owner, symbol))
+    return db.user_rows("SELECT id, symbol, created_at, outlook, title FROM analysis_reports WHERE owner=? "
+                        "ORDER BY id DESC LIMIT 100", (owner,))
 
 
-def get_saved(report_id: int) -> dict[str, Any] | None:
-    row = db.query_one("SELECT * FROM analysis_reports WHERE id=?", (report_id,))
-    if not row:
+def get_saved(owner: str, report_id: int) -> dict[str, Any] | None:
+    rows = db.user_rows("SELECT * FROM analysis_reports WHERE id=? AND owner=?", (report_id, owner))
+    if not rows:
         return None
+    row = rows[0]
     return {"id": row["id"], "created_at": row["created_at"], **json.loads(row["payload"])}
 
 
-def compare(a_id: int, b_id: int) -> dict[str, Any] | None:
-    a, b = get_saved(a_id), get_saved(b_id)
+def compare(owner: str, a_id: int, b_id: int) -> dict[str, Any] | None:
+    a, b = get_saved(owner, a_id), get_saved(owner, b_id)
     if not a or not b:
         return None
     score_diff = {k: {"old": a["scores"].get(k), "new": b["scores"].get(k),

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef } from "react";
 import { Logo } from "@/components/TopBar";
+import { HOSTED } from "@/lib/api";
 import { useKoi } from "./useKoi";
 
 export function Hero({ button }: { button: string }) {
@@ -26,7 +27,7 @@ export function Hero({ button }: { button: string }) {
             what could go wrong and whether the price is fair.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Link href="/discover" className={button}>Open KOI</Link>
+            <Link href={HOSTED ? "/signup" : "/discover"} className={button}>{HOSTED ? "Create an account" : "Open KOI"}</Link>
             <button type="button" onClick={replay}
                     className="h-12 rounded-md bg-ink-750 px-5 text-[16px] text-ink-100 transition-colors hover:bg-ink-600">
               Watch the climb again
