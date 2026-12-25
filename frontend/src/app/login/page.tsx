@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import { Logo } from "@/components/TopBar";
-import koi from "../koi.jpg";
+import { Dragon } from "../useKoi";
 import { LoginForm } from "./LoginForm";
 
 export const metadata: Metadata = { title: "Sign in to KOI" };
@@ -18,8 +17,7 @@ export default function Login() {
         </div>
       </main>
       <div className="relative h-[30svh] lg:h-auto">
-        <Image src={koi} alt="" fill preload placeholder="blur" sizes="(min-width: 1024px) 50vw, 100vw"
-               className="object-cover object-[60%_16%]" />
+        <Dragon />
         <div className="absolute left-5 top-4 md:left-10 lg:hidden"><Logo withName href="/" /></div>
       </div>
     </div>
