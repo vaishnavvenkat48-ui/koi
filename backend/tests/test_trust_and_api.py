@@ -182,6 +182,38 @@ def test_each_account_sees_only_its_own_things(hosted):
     assert a.get("/api/reports").json()["reports"] == [] and a.get("/api/watchlist").json()["items"] == []
 
 
+def test_admin_panel(hosted, monkeypatch):
+    _seed()
+    boss, user = hosted(), hosted()
+    email = f"{uuid4().hex}@example.com"
+    _join(boss), _join(user, email)
+    user.post("/api/watchlist/SYNTH"), user.post("/api/companies/SYNTH/reports")
+    # Nobody gets in without the password, and an unset password never matches.
+    assert boss.post("/api/admin/unlock", json={"password": ""}).status_code == 403
+    monkeypatch.setattr("koi.accounts.settings", replace(settings, admin_password="s3cret"))
+    assert user.post("/api/admin/unlock", json={"password": "guess"}).status_code == 403
+    assert hosted().get("/api/admin/accounts").status_code == 401
+    assert boss.post("/api/admin/unlock", json={"password": "s3cret"}).status_code == 200
+    assert boss.get("/api/me").json()["admin"] is True and user.get("/api/me").json()["admin"] is False
+
+    listed = boss.get("/api/admin/accounts").json()
+    row = next(a for a in listed["accounts"] if a["email"] == email)
+    assert (row["reports"], row["watching"], row["admin"]) == (1, 1, 0) and "password_hash" not in row
+    url = f"/api/admin/accounts/{row['id']}"
+    assert [user.get("/api/admin/accounts").status_code, user.post(f"{url}/password").status_code,
+            user.delete(url).status_code] == [403] * 3
+    own = f"/api/admin/accounts/{listed['you']}"
+    assert boss.delete(own).status_code == 409 and boss.post(f"{own}/password").status_code == 409
+
+    new = boss.post(f"{url}/password").json()["password"]
+    assert user.get("/api/sectors").status_code == 401  # signed out by the reset
+    assert user.post("/api/login", json={"email": email, "password": new}).status_code == 200
+    assert boss.delete(url).status_code == 200
+    assert user.get("/api/sectors").status_code == 401
+    assert db.user_rows("SELECT id FROM analysis_reports WHERE owner=?", (str(row["id"]),)) == []
+    assert boss.post(f"{url}/password").status_code == 404
+
+
 def test_limits(hosted):
     c = hosted()
     email = f"{uuid4().hex}@example.com"

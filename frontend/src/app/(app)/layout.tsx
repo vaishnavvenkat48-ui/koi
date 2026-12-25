@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { Rail, TopBar } from "@/components/TopBar";
+import { AccountLinks, Rail, TopBar } from "@/components/TopBar";
 
 // The signed-in app: icon rail, top bar and footer around every screen.
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -17,6 +17,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <footer className="px-4 py-5 text-[12px] text-ink-400 md:px-8">
           KOI is a research and decision-support tool, not personalised financial advice. Figures come from Yahoo Finance
           and NSE; verify them against the company&apos;s filings before you invest.
+          <AccountLinks className="mt-2 flex md:hidden" />
         </footer>
       </div>
     </>

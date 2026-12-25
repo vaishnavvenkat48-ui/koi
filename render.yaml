@@ -6,10 +6,13 @@ services:
     region: singapore
     rootDir: backend
     buildCommand: uv sync --frozen --no-dev
-    startCommand: uv run --frozen --no-dev uvicorn koi.api:app --host 0.0.0.0 --port $PORT
+    # The long keep-alive stops the server closing an idle connection just as a proxy reuses it, which gave random 500s.
+    startCommand: uv run --frozen --no-dev uvicorn koi.api:app --host 0.0.0.0 --port $PORT --timeout-keep-alive 120
     healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: KOI_DATABASE_URL
         sync: false
+      - key: KOI_PASSWORD # opens the admin panel
+        generateValue: true

@@ -105,7 +105,7 @@ Tables:
 - `financial_fact_revisions`, `financial_ratios`
 - `market_snapshot`, `market_prices`, `shareholding`
 - `company_filings`, `data_sources`, `data_ingestion_logs`
-- `analysis_reports`, `watchlists`, `recently_viewed`, `users`, `sessions`, `cached_analysis`, `kv_cache`
+- `analysis_reports`, `watchlists`, `recently_viewed`, `users`, `sessions`, `admins`, `cached_analysis`, `kv_cache`
 
 ## Installation
 
@@ -155,8 +155,9 @@ uv run pytest
 - **Frontend:** Vercel, project root `frontend/`, with `KOI_BACKEND_URL` set to the Render URL.
 
 Visitors see the landing page at `/` and can create an account at `/signup` or sign in at `/login`. A session
-lasts 30 days. Limits on sign-ups, sign-in tries and data loading are in `koi/accounts.py` and `koi/api.py`. There is no
-password reset yet. Locally, KOI runs without accounts.
+lasts 30 days. Limits on sign-ups, sign-in tries and data loading are in `koi/accounts.py` and `koi/api.py`. The admin
+panel at `/admin` lists accounts, resets passwords and deletes accounts; open it by entering `KOI_PASSWORD` once while
+signed in. Locally, KOI runs without accounts.
 
 ## API endpoints
 
@@ -164,6 +165,7 @@ password reset yet. Locally, KOI runs without accounts.
 |---|---|---|
 | GET | `/api/health` | DB, worker and LLM status |
 | POST | `/api/signup`, `/api/login`, `/api/logout` | Accounts (only when hosted) |
+| GET/POST/DELETE | `/api/admin/unlock`, `/api/admin/accounts[/{id}[/password]]` | Admin panel |
 | GET | `/api/search?q=` | Search by name, NSE symbol or ISIN |
 | GET | `/api/home` | Popular, recent, watchlist, reports, sectors |
 | GET | `/api/market/overview` | NIFTY 50, SENSEX, NIFTY Bank, NIFTY IT (cached 15 min) |

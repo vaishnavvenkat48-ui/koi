@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, HOSTED } from "@/lib/api";
 import { useMode } from "@/lib/mode";
 import { SearchBox } from "./SearchBox";
@@ -91,6 +91,14 @@ const MODES = [
   { key: "advanced", label: "Advanced" },
 ] as const;
 
+function AdminLink() {
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    api.me().then((m) => setAdmin(m.admin)).catch(() => {});
+  }, []);
+  return admin && <Link href="/admin" className="shrink-0 text-[13px] text-ink-400 transition-colors hover:text-ink-200">Admin</Link>;
+}
+
 function SignOut() {
   const [failed, setFailed] = useState(false);
   async function signOut() {
@@ -107,6 +115,11 @@ function SignOut() {
       <span role="status">{failed ? "Try again" : "Sign out"}</span>
     </button>
   );
+}
+
+// In the top bar on wide screens, in the page footer on phones.
+export function AccountLinks({ className }: { className: string }) {
+  return HOSTED && <div className={`shrink-0 items-center gap-4 ${className}`}><AdminLink /><SignOut /></div>;
 }
 
 export function TopBar() {
@@ -139,7 +152,7 @@ export function TopBar() {
             </button>
           ))}
         </div>
-        {HOSTED && <SignOut />}
+        <AccountLinks className="hidden md:flex" />
       </div>
     </header>
   );

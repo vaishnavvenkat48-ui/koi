@@ -106,6 +106,54 @@ def logout(request: Request) -> JSONResponse:
     return res
 
 
+@app.get("/api/me")
+def me(owner: Owner) -> JSONResponse:
+    return ok({"admin": accounts.is_admin(owner)})
+
+
+def _admin(owner: Owner) -> str:
+    if not accounts.is_admin(owner):
+        raise HTTPException(403, "Admins only")
+    return owner
+
+
+Admin = Annotated[str, Depends(_admin)]
+
+
+class AdminPassword(BaseModel):
+    password: str = Field(max_length=200)
+
+
+@app.post("/api/admin/unlock")
+def admin_unlock(body: AdminPassword, owner: Owner) -> JSONResponse:
+    if not settings.accounts:
+        raise HTTPException(404, "Accounts are off")
+    accounts.become_admin(owner, body.password)
+    return ok({"admin": True})
+
+
+@app.get("/api/admin/accounts")
+def admin_accounts(admin: Admin) -> JSONResponse:
+    return ok({"accounts": accounts.everyone(), "you": int(admin)})
+
+
+def _someone_else(user_id: int, admin: str) -> int:
+    if user_id == int(admin):
+        raise HTTPException(409, "You cannot do this to your own account.")
+    return user_id
+
+
+@app.post("/api/admin/accounts/{user_id}/password")
+def admin_reset_password(user_id: int, admin: Admin) -> JSONResponse:
+    return ok({"password": accounts.reset_password(_someone_else(user_id, admin))})
+
+
+@app.delete("/api/admin/accounts/{user_id}")
+def admin_delete(user_id: int, admin: Admin) -> JSONResponse:
+    accounts.delete(_someone_else(user_id, admin))
+    return ok({"deleted": user_id})
+
+
 def _seed_sources() -> None:
     with db.tx() as conn:
         for s in DATA_SOURCES:

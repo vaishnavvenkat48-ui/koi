@@ -11,10 +11,12 @@ import threading
 import time
 from collections import deque
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import HTTPException
 
 from . import db
+from .config import settings
 
 SESSION_DAYS = 30
 MIN_PASSWORD = 10
@@ -120,3 +122,47 @@ def owner_of(token: str) -> str | None:
     rows = db.user_rows("SELECT user_id FROM sessions WHERE token_hash=? AND expires_at > ?",
                         (_token_hash(token), db.now_iso()))
     return str(rows[0]["user_id"]) if rows else None
+
+
+# ------------------------------------------------------------------ admin
+
+
+def is_admin(owner: str) -> bool:
+    return owner.isdigit() and bool(db.user_rows("SELECT 1 AS yes FROM admins WHERE user_id=?", (int(owner),)))
+
+
+def become_admin(owner: str, password: str) -> None:
+    """Emails are not verified, so admin rights come from knowing the server's KOI_PASSWORD, not from an address."""
+    limit("admin", 10, 900, "Too many tries. Wait 15 minutes and try again.")
+    if not settings.admin_password or not hmac.compare_digest(password.encode(), settings.admin_password.encode()):
+        raise HTTPException(403, "That admin password is not right.")
+    db.user_rows("INSERT INTO admins (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING", (int(owner),))
+
+
+def everyone() -> list[dict[str, Any]]:
+    return db.user_rows(
+        "SELECT u.id, u.email, u.created_at, "
+        "(SELECT COUNT(*) FROM analysis_reports r WHERE r.owner = CAST(u.id AS TEXT)) AS reports, "
+        "(SELECT COUNT(*) FROM watchlists w WHERE w.name = CAST(u.id AS TEXT)) AS watching, "
+        "(SELECT MAX(v.viewed_at) FROM recently_viewed v WHERE v.owner = CAST(u.id AS TEXT)) AS last_company_view, "
+        "(SELECT COUNT(*) FROM admins a WHERE a.user_id = u.id) AS admin "
+        "FROM users u ORDER BY u.id DESC")
+
+
+def reset_password(user_id: int) -> str:
+    """Set a random password, sign the account out everywhere, and return the password once."""
+    password = secrets.token_urlsafe(12)
+    if not db.user_rows("UPDATE users SET password_hash=? WHERE id=? RETURNING id", (_hash(password), user_id)):
+        raise HTTPException(404, "Account not found")
+    db.user_rows("DELETE FROM sessions WHERE user_id=?", (user_id,))
+    return password
+
+
+def delete(user_id: int) -> None:
+    # The user row goes last: if this stops halfway, the account is still listed and can be deleted again.
+    for sql, key in (("DELETE FROM sessions WHERE user_id=?", user_id), ("DELETE FROM admins WHERE user_id=?", user_id),
+                     ("DELETE FROM analysis_reports WHERE owner=?", str(user_id)),
+                     ("DELETE FROM watchlists WHERE name=?", str(user_id)),
+                     ("DELETE FROM recently_viewed WHERE owner=?", str(user_id)),
+                     ("DELETE FROM users WHERE id=?", user_id)):
+        db.user_rows(sql, (key,))

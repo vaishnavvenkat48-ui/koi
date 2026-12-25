@@ -203,6 +203,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     user_id     INTEGER NOT NULL REFERENCES users(id),
     expires_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS admins (
+    user_id  INTEGER PRIMARY KEY REFERENCES users(id)
+);
 CREATE TABLE IF NOT EXISTS analysis_reports (
     id          {id},
     symbol      TEXT NOT NULL,

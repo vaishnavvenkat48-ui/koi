@@ -38,6 +38,8 @@ class Settings:
     )
     # PostgreSQL for accounts, watchlists and saved reports. Without it they share the SQLite file.
     database_url: str = os.getenv("KOI_DATABASE_URL", "").strip()
+    # Unlocks the admin panel for the account that enters it. Empty means nobody can become an admin.
+    admin_password: str = os.getenv("KOI_PASSWORD", "")
     # When on, everything except health, sign-up and sign-in needs a session. Off by default for local use.
     accounts: bool = bool(os.getenv("KOI_ACCOUNTS") or os.getenv("KOI_DATABASE_URL"))
     # DCF defaults (all user-overridable per request). These are assumptions, not data.
