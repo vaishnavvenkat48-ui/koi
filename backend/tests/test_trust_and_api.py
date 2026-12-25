@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+from collections import deque
 from dataclasses import replace
 
 os.environ.setdefault("KOI_DB_PATH", os.path.join(tempfile.mkdtemp(), "test.db"))
@@ -120,10 +121,20 @@ def test_input_validation():
 def test_password_protects_everything_but_health(monkeypatch):
     db.init_db()
     monkeypatch.setattr("koi.api.settings", replace(settings, password="s3cret"))
-    denied = client.get("/api/sectors")
-    assert denied.status_code == 401 and denied.headers["www-authenticate"].startswith("Basic")
-    assert client.get("/api/sectors", auth=("koi", "wrong")).status_code == 401
-    assert client.get("/api/sectors", headers={"Authorization": "Basic !"}).status_code == 401
-    assert client.get("/api/sectors", auth=("koi", "s3cret")).status_code == 200
-    assert client.get("/docs").status_code == 401
-    assert client.get("/api/health").status_code == 200
+    c = TestClient(app)
+    assert c.get("/api/health").status_code == 200
+    assert c.get("/api/sectors").status_code == 401 and c.get("/docs").status_code == 401
+    assert c.get("/api/sectors", headers={"Cookie": "koi_session=forged"}).status_code == 401
+    assert c.post("/api/login", json={"password": "wrong"}).status_code == 401
+    signed_in = c.post("/api/login", json={"password": "s3cret"})
+    assert signed_in.status_code == 200 and "HttpOnly" in signed_in.headers["set-cookie"]
+    assert c.get("/api/sectors").status_code == 200
+
+
+def test_repeated_wrong_passwords_are_blocked(monkeypatch):
+    monkeypatch.setattr("koi.api.settings", replace(settings, password="s3cret"))
+    monkeypatch.setattr("koi.api._failed_logins", deque(maxlen=3))
+    c = TestClient(app)
+    codes = [c.post("/api/login", json={"password": "wrong"}).status_code for _ in range(4)]
+    assert codes == [401, 401, 401, 429]
+    assert c.post("/api/login", json={"password": "s3cret"}).status_code == 429

@@ -153,7 +153,8 @@ uv run pytest
   The free plan has no persistent disk, so saved reports, the watchlist and loaded data are lost on restart.
 - **Frontend:** Vercel, project root `frontend/`, with `KOI_BACKEND_URL` set to the Render URL.
 
-The browser asks for the password on first load; any username works.
+Visitors see the landing page at `/` and sign in at `/login`. The session lasts 30 days; changing `KOI_PASSWORD`
+signs everyone out.
 
 ## API endpoints
 

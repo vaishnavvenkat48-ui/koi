@@ -20,6 +20,12 @@ async function request<T = Json>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, `Cannot reach the KOI backend at ${API_BASE}. Is it running?`);
   }
+  if (res.status === 401 && path !== "/api/login") {
+    // No session, or an expired one: sign in, then come back to this screen.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- not a component; a full load drops stale state
+    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    return new Promise<T>(() => {});
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -37,6 +43,7 @@ export type Mode = "beginner" | "intermediate" | "advanced";
 
 export const api = {
   health: () => request("/api/health"),
+  login: (password: string) => request("/api/login", { method: "POST", body: JSON.stringify({ password }) }),
   home: () => request("/api/home"),
   search: (q: string) => request(`/api/search?q=${encodeURIComponent(q)}`),
   market: () => request("/api/market/overview"),

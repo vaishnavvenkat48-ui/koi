@@ -7,16 +7,16 @@ import { SearchBox } from "./SearchBox";
 
 // Icon rail destinations. Each icon has a visible tooltip and an accessible name.
 const NAV = [
-  { href: "/", label: "Discover", d: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-3.5-3.5" },
+  { href: "/discover", label: "Discover", d: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-3.5-3.5" },
   { href: "/sectors", label: "Sectors", d: "M4 5h7v7H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 14h7v5H4z" },
   { href: "/compare", label: "Compare", d: "M6 20V9M12 20V4M18 20v-7" },
   { href: "/reports", label: "Saved reports", d: "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5" },
 ];
 const UTIL = [{ href: "/methodology", label: "Methodology", d: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5v.01M12 8a2 2 0 0 1 1 3.7c-.6.4-1 .8-1 1.3" }];
 
-export function Logo({ withName = false }: { withName?: boolean }) {
+export function Logo({ withName = false, href = "/discover" }: { withName?: boolean; href?: string }) {
   return (
-    <Link href="/" className="flex items-center gap-2" aria-label="KOI home">
+    <Link href={href} className="flex items-center gap-2" aria-label="KOI home">
       <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden>
         <path d="M6 17c3.5-7 10.5-9.5 16.5-5.8C20.2 12.5 19 14.6 19 17s1.2 4.5 3.5 5.8C16.5 26.5 9.5 24 6 17Z" fill="var(--color-koi)" />
         <circle cx="11" cy="16" r="1.3" fill="var(--color-ink-950)" />
@@ -51,7 +51,7 @@ function RailLink({ href, label, d, active }: { href: string; label: string; d: 
 
 export function Rail() {
   const path = usePathname();
-  const isActive = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  const isActive = (href: string) => path.startsWith(href);
   return (
     <>
       <nav aria-label="Main" className="fixed inset-y-0 left-0 z-40 hidden w-[55px] flex-col items-center border-r border-ink-700 bg-ink-950 py-3 md:flex">
@@ -97,7 +97,7 @@ export function TopBar() {
       <div className="flex h-12 items-center gap-4 px-4 md:px-8">
         <span className="md:hidden"><Logo withName /></span>
         <span className="hidden text-[13px] text-ink-400 md:block">KOI · NSE research</span>
-        <div className="ml-auto w-full max-w-[420px]">{path !== "/" && <SearchBox />}</div>
+        <div className="ml-auto w-full max-w-[420px]">{path !== "/discover" && <SearchBox />}</div>
         <label className="shrink-0 sm:hidden">
           <span className="sr-only">Detail level</span>
           <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}

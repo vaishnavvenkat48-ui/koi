@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import base64
 import csv
+import hashlib
 import hmac
 import io
 import logging
 import math
 import os
+import time
+from collections import deque
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -48,22 +50,42 @@ app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), al
                    allow_headers=["*"])
 
 
-def _authorised(header: str) -> bool:
-    scheme, _, token = header.partition(" ")
-    try:
-        password = base64.b64decode(token).partition(b":")[2]
-    except ValueError:
-        return False
-    return scheme.lower() == "basic" and hmac.compare_digest(password, settings.password.encode())
+SESSION_COOKIE = "koi_session"
+SESSION_DAYS = 30
+_failed_logins: deque[float] = deque(maxlen=10)
+
+
+def _session_token() -> str:
+    # shortcut: one token per password, so changing KOI_PASSWORD signs everyone out; add a table for real accounts.
+    return hmac.new(settings.password.encode(), b"koi-session", hashlib.sha256).hexdigest()
 
 
 @app.middleware("http")
-async def require_password(request: Request, call_next):
+async def require_sign_in(request: Request, call_next):
     # /api/health stays open for the host's health check.
-    if settings.password and request.url.path != "/api/health" and not _authorised(
-            request.headers.get("authorization", "")):
-        return JSONResponse({"detail": "Password required"}, 401, {"WWW-Authenticate": 'Basic realm="KOI"'})
+    if settings.password and request.url.path not in ("/api/health", "/api/login"):
+        cookie = request.cookies.get(SESSION_COOKIE, "")
+        if not hmac.compare_digest(cookie.encode(), _session_token().encode()):
+            return JSONResponse({"detail": "Sign in required"}, 401)
     return await call_next(request)
+
+
+class LoginReq(BaseModel):
+    password: str = Field(max_length=200)
+
+
+@app.post("/api/login")
+def login(body: LoginReq) -> JSONResponse:
+    if len(_failed_logins) == _failed_logins.maxlen and time.monotonic() - _failed_logins[0] < 60:
+        raise HTTPException(429, "Too many wrong passwords. Wait a minute and try again.")
+    if settings.password and not hmac.compare_digest(body.password.encode(), settings.password.encode()):
+        _failed_logins.append(time.monotonic())
+        raise HTTPException(401, "That password is not right.")
+    res = ok({"signed_in": True})
+    if settings.password:
+        res.set_cookie(SESSION_COOKIE, _session_token(), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax",
+                       secure=bool(os.getenv("RENDER")))
+    return res
 
 
 def _seed_sources() -> None:
