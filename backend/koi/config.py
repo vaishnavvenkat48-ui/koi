@@ -36,6 +36,8 @@ class Settings:
     cors_origins: tuple[str, ...] = tuple(
         o.strip() for o in os.getenv("KOI_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if o.strip()
     )
+    # When set, every endpoint except /api/health needs HTTP Basic auth with this password (any username).
+    password: str = os.getenv("KOI_PASSWORD", "")
     # DCF defaults (all user-overridable per request). These are assumptions, not data.
     dcf_risk_free: float = _float("KOI_DCF_RISK_FREE", 0.07)
     dcf_equity_risk_premium: float = _float("KOI_DCF_ERP", 0.06)

@@ -147,6 +147,14 @@ cd backend
 uv run pytest
 ```
 
+## Deployment
+
+- **Backend:** Render, from `render.yaml`. Render generates `KOI_PASSWORD`; read it in the service's Environment tab.
+  The free plan has no persistent disk, so saved reports, the watchlist and loaded data are lost on restart.
+- **Frontend:** Vercel, project root `frontend/`, with `KOI_BACKEND_URL` set to the Render URL.
+
+The browser asks for the password on first load; any username works.
+
 ## API endpoints
 
 | Method | Path | Purpose |

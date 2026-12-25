@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 import csv
+import hmac
 import io
 import logging
 import math
+import os
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -29,6 +32,8 @@ log = logging.getLogger("koi.api")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if os.getenv("RENDER") and not settings.password:
+        raise RuntimeError("KOI_PASSWORD must be set on a public host")
     db.init_db()
     companies.seed_reference()
     _seed_sources()
@@ -41,6 +46,24 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="KOI API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["*"],
                    allow_headers=["*"])
+
+
+def _authorised(header: str) -> bool:
+    scheme, _, token = header.partition(" ")
+    try:
+        password = base64.b64decode(token).partition(b":")[2]
+    except ValueError:
+        return False
+    return scheme.lower() == "basic" and hmac.compare_digest(password, settings.password.encode())
+
+
+@app.middleware("http")
+async def require_password(request: Request, call_next):
+    # /api/health stays open for the host's health check.
+    if settings.password and request.url.path != "/api/health" and not _authorised(
+            request.headers.get("authorization", "")):
+        return JSONResponse({"detail": "Password required"}, 401, {"WWW-Authenticate": 'Basic realm="KOI"'})
+    return await call_next(request)
 
 
 def _seed_sources() -> None:

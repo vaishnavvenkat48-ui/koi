@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+from dataclasses import replace
 
 os.environ.setdefault("KOI_DB_PATH", os.path.join(tempfile.mkdtemp(), "test.db"))
 os.environ["KOI_OLLAMA_URL"] = "http://127.0.0.1:9"  # nothing listens here: forces the no-LLM path
@@ -13,6 +14,7 @@ from koi.agent import llm  # noqa: E402
 from koi.analysis import metrics as M  # noqa: E402
 from koi.analysis import scoring as S  # noqa: E402
 from koi.api import app  # noqa: E402
+from koi.config import settings  # noqa: E402
 
 from .test_core import P, fixture  # noqa: E402
 
@@ -113,3 +115,15 @@ def test_input_validation():
     assert client.get("/api/companies/bad%20sym!/analysis").status_code == 422
     assert client.get("/api/companies/SYNTH/report?mode=expert").status_code == 422
     assert client.post("/api/companies/SYNTH/dcf", json={"beta": 50}).status_code == 422
+
+
+def test_password_protects_everything_but_health(monkeypatch):
+    db.init_db()
+    monkeypatch.setattr("koi.api.settings", replace(settings, password="s3cret"))
+    denied = client.get("/api/sectors")
+    assert denied.status_code == 401 and denied.headers["www-authenticate"].startswith("Basic")
+    assert client.get("/api/sectors", auth=("koi", "wrong")).status_code == 401
+    assert client.get("/api/sectors", headers={"Authorization": "Basic !"}).status_code == 401
+    assert client.get("/api/sectors", auth=("koi", "s3cret")).status_code == 200
+    assert client.get("/docs").status_code == 401
+    assert client.get("/api/health").status_code == 200
