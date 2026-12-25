@@ -12,6 +12,8 @@ It is a research and decision-support tool, not a personalised financial adviser
   computed facts. Any narrative containing a number not present in those facts is rejected.
 - **Separate verdicts.** Business quality, financial health, growth, valuation and risk are scored separately. A
   strong company at an expensive price is flagged as such.
+- **Short, mid and long-term view.** Each holding period gets its own verdict and reasons, plus how the share price
+  did over past periods of 1, 3 and 5 years. These are past ranges, not price predictions.
 - **Zero cost.** Uses SQLite, local Python workers, and optional Ollama. No paid APIs or cloud services.
 - **Honest about thin evidence.**
   - A missing score never counts in a company's favour.
@@ -46,6 +48,7 @@ backend/   FastAPI + pandas/numpy + LangGraph + SQLite
       forecast.py       naive/drift/trend models, rolling-origin backtest, bear/base/bull, 68% bands
       sector_rules.py   per-profile thresholds and weights (bank, nbfc, insurance, it_services, fmcg, ...)
       scoring.py        sub-scores, outlook rules, confidence, key factors, METHODOLOGY
+      horizons.py       short, mid and long-term verdicts; past returns per holding period
       peers.py          peer table, medians, ranks
       engine.py         one call -> full analysis
     agent/

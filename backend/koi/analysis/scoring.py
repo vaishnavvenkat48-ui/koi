@@ -40,6 +40,19 @@ METHODOLOGY = {
         "Positive investment outlook: fundamentals composite >= 55 and risk <= 50.",
         "Otherwise: Mixed fundamentals — further research required.",
     ],
+    "horizon_rules": {
+        "short": "Three checks: price against its 200-day average (3% either way), six-month price change (5%), and "
+                 "latest-quarter profit against a year earlier (5%). Two more good than bad is Favourable, two more "
+                 "bad than good is Unfavourable, otherwise Mixed. At least two checks need data.",
+        "mid": "Three checks: growth score (good from 60, bad to 40), risk score (good to 40, bad from 55) and the "
+               "price verdict. Two more good than bad is Favourable, two more bad than good is Unfavourable, otherwise "
+               "Mixed. Favourable also needs all three checks, enough evidence and an outlook that is not weakening.",
+        "long": "Follows the KOI outlook: Strong or Positive is Favourable, Mixed is Mixed, Weakening or Serious "
+                "problems is Unfavourable.",
+        "past": "Past returns are the yearly price change over every past period of 1, 3 or 5 years in the stored "
+                "history, without dividends. Weak and strong are the 10th and 90th percentiles. The periods overlap, "
+                "so they are a guide to the usual range, not a prediction.",
+    },
     "evidence_gate": "A missing quality, health, growth or risk score blocks the two positive outlooks. The positive "
                      "outlooks are also held at 'Mixed' when fewer than 4 years of annual results exist, or for "
                      "banks, NBFCs and insurers while their sector-critical metrics (asset quality, capital "

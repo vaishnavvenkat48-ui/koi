@@ -46,6 +46,11 @@ export default function MethodologyPage() {
         <ol className="list-decimal space-y-1 pl-5 text-[13px] text-ink-200">{s.outlook_rules.map((r: string) => <li key={r}>{r}</li>)}</ol>
         <p className="mt-2 text-[12px] text-ink-400">{s.valuation_verdict}</p>
       </Panel>
+      <Panel title="Short, mid and long-term view">
+        <ul className="space-y-1.5 text-[13px] text-ink-200">
+          {Object.entries(s.horizon_rules).map(([k, v]) => <li key={k}><span className="text-ink-400 capitalize">{k}: </span>{v as string}</li>)}
+        </ul>
+      </Panel>
       <Panel title="Sector profiles and thresholds" info="Each rule: signal, label, bad threshold (score 0), good threshold (score 100), weight.">
         <div className="grid gap-3 md:grid-cols-2">
           {Object.entries(m.profiles).map(([p, rules]: [string, Json]) => (
