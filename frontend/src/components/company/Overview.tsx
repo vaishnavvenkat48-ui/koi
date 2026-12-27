@@ -149,6 +149,61 @@ export function OutlookCard({ a, report }: { a: Json; report: Json | null }) {
   );
 }
 
+const HORIZON_TONE: Record<string, string> = { favourable: "pos", mixed: "warn", unfavourable: "neg", unavailable: "none" };
+const SIGN: Record<string, { mark: string; tone: string; label: string }> = {
+  "1": { mark: "+", tone: "text-pos", label: "Good sign: " },
+  "0": { mark: "·", tone: "text-ink-400", label: "" },
+  "-1": { mark: "−", tone: "text-neg", label: "Warning sign: " },
+};
+
+export function Horizons({ a }: { a: Json }) {
+  return (
+    <Panel title="Short, mid and long-term view"
+           info="How the evidence looks for three holding periods. The same company can suit one period and not another.">
+      <div className="grid gap-6 md:grid-cols-3">
+        {a.horizons.map((h: Json) => (
+          <div key={h.key}>
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-[14px] font-semibold">
+                {h.label} <InfoTip text={h.rule} />
+                <span className="block text-[12px] font-normal text-ink-400">{h.period}</span>
+              </h3>
+              <Badge tone={HORIZON_TONE[h.code]}>{h.word}</Badge>
+            </div>
+            <ul className="mt-3 space-y-1.5 text-[13px] leading-snug text-ink-100">
+              {h.points.map((p: Json) => (
+                <li key={p.text} className="flex gap-2">
+                  <span aria-hidden className={`w-2 flex-none ${SIGN[p.sign].tone}`}>{SIGN[p.sign].mark}</span>
+                  <span><span className="sr-only">{SIGN[p.sign].label}</span>{p.text}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 border-t border-ink-700 pt-3 text-[12px] text-ink-400">
+              {h.past ? (
+                <>
+                  <p>If you had held it for {h.past.years} {h.past.years === 1 ? "year" : "years"} in the past, price change {h.past.years === 1 ? "" : "per year "}was:</p>
+                  <dl className="mt-2 grid grid-cols-3 gap-2">
+                    {[["Weak", h.past.weak], ["Typical", h.past.typical], ["Strong", h.past.strong]].map(([k, v]) => (
+                      <div key={k}>
+                        <dt>{k}</dt>
+                        <dd className={`num text-[15px] ${v < 0 ? "text-neg" : "text-ink-100"}`}>{pct(v, 0, true)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="mt-2">Ended higher in {pct(h.past.share_up, 0)} of past periods ({h.past.from.slice(0, 4)}–{h.past.to.slice(0, 4)}).</p>
+                </>
+              ) : <p>Not enough price history to show past results for this period.</p>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-4 text-[13px] text-ink-300">
+        {a.horizons[0].past && `Prices up to ${a.horizons[0].past.to}. `}Past price changes leave out dividends and are not a forecast. This is research, not a buy or sell recommendation.
+      </p>
+    </Panel>
+  );
+}
+
 // Clickable score row. Not a <button>, because ScoreBar contains an InfoTip button and
 // buttons cannot nest. role/tabIndex/keys keep it keyboard-accessible.
 function ScoreRow({ onSelect, children }: { onSelect: () => void; children: React.ReactNode }) {

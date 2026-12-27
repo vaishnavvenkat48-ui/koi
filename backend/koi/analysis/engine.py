@@ -6,6 +6,7 @@ from typing import Any
 
 from .. import companies, db, ingest
 from . import forecast as F
+from . import horizons as H
 from . import metrics as M
 from . import peers as P
 from . import scoring as S
@@ -30,7 +31,7 @@ VALUATION_PLAIN = {
 
 
 # Bump whenever analysis logic changes, so cached results computed by older code are recomputed.
-ENGINE_VERSION = "2"
+ENGINE_VERSION = "3"
 
 
 def cache_key(symbol: str) -> str:
@@ -107,6 +108,9 @@ def run(symbol: str, dcf_overrides: dict[str, float] | None = None) -> dict[str,
         "first_year": fd.annual_periods[0] if fd.annual_periods else None,
         "last_year": fd.annual_periods[-1] if fd.annual_periods else None,
     }
+    prices = [(r["date"], r["close"]) for r in db.query(
+        "SELECT date, close FROM market_prices WHERE symbol=? AND close>0 ORDER BY date", (symbol,))]
+    horizons = H.build(fd, prices, {"outlook": outlook, "scores": scored["scores"], "forecast": fc}, gate)
     cagr = {m: M.cagr(fd, m) for m in ("revenue", "net_income", "eps_diluted", "operating_cf", "total_equity")}
     return {
         **base,
@@ -124,6 +128,7 @@ def run(symbol: str, dcf_overrides: dict[str, float] | None = None) -> dict[str,
         "scores": scored["scores"],
         "signals": scored["signals"],
         "outlook": outlook,
+        "horizons": horizons,
         "summary": summary,
         "peers_loading": peers_loading,
         "confidence": conf,

@@ -90,6 +90,8 @@ def build(symbol: str, use_llm: bool = False, mode: str = "beginner") -> dict[st
          "points": _scenario_points(fc), "forecast": fc},
         {"id": "outlook", "title": "Investment outlook", "summary": a["outlook"]["label"],
          "points": [{"plain": th["should_i_consider"]["plain"], "detail": th["should_i_consider"]["detail"]}]
+                   + [{"plain": f"{h['label']} ({h['period']}): {h['word']}. " + " ".join(p["text"] for p in h["points"]),
+                       "detail": h["rule"]} for h in a["horizons"]]
                    + [{"plain": c_} for c_ in th["conflicts"]]},
         {"id": "monitor", "title": "Key metrics to monitor", "summary": "",
          "points": [{"plain": f"{m['label']} - {m['why']}"} for m in th["monitor"]]},

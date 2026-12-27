@@ -5,6 +5,7 @@ import sqlite3
 import tempfile
 from dataclasses import replace
 from uuid import uuid4
+from datetime import date, timedelta
 
 os.environ.setdefault("KOI_DB_PATH", os.path.join(tempfile.mkdtemp(), "test.db"))
 os.environ["KOI_OLLAMA_URL"] = "http://127.0.0.1:9"  # nothing listens here: forces the no-LLM path
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from koi import db  # noqa: E402
 from koi.agent import llm  # noqa: E402
+from koi.analysis import horizons as H  # noqa: E402
 from koi.analysis import metrics as M  # noqa: E402
 from koi.analysis import scoring as S  # noqa: E402
 from koi.api import app  # noqa: E402
@@ -65,6 +67,36 @@ def test_llm_unavailable_degrades_cleanly():
     assert llm.narrate({"x": 1}, "beginner")["ok"] is False
 
 
+# ------------------------------------------------------------------ short / mid / long term
+
+
+def _prices(daily: float, n: int = 3000) -> list[tuple[str, float]]:
+    return [((date(2016, 1, 1) + timedelta(days=i)).isoformat(), 100 * (1 + daily) ** i) for i in range(n)]
+
+
+def _horizons(prices, scores, gate=()):
+    fd = fixture()
+    out = S.classify(scores, "stable", list(gate)) | {"valuation_plain": ""}
+    built = H.build(fd, prices, {"outlook": out, "scores": scores, "forecast": {"revenue": {}}}, list(gate))
+    return {h["key"]: h["code"] for h in built}
+
+
+def test_horizons_follow_price_scores_and_evidence():
+    good = _scores(quality=80, health=80, growth=70, risk=20, valuation=70, fundamentals=77)
+    bad = _scores(quality=30, health=20, growth=20, risk=80, valuation=20, fundamentals=23)
+    assert _horizons(_prices(0.001), good) == {"short": "favourable", "mid": "favourable", "long": "favourable"}
+    assert _horizons(_prices(-0.001), bad) == {"short": "unfavourable", "mid": "unfavourable", "long": "unfavourable"}
+    # Thin evidence holds back the mid and long-term views; missing data is never a verdict.
+    assert _horizons([], good, ["thin"]) == {"short": "unavailable", "mid": "mixed", "long": "mixed"}
+    assert set(_horizons([], _scores()).values()) == {"unavailable"}
+
+
+def test_past_returns_are_yearly_and_need_history():
+    r = H.past_returns(_prices(0.0005), 3)
+    assert r["share_up"] == 1 and abs(r["typical"] - (1.0005 ** 365.25 - 1)) < 0.002
+    assert H.past_returns(_prices(0.0005, 1200), 3) is None
+
+
 # ------------------------------------------------------------------ API
 
 
@@ -97,6 +129,7 @@ def test_analysis_report_dcf_financials_endpoints():
     a = client.get("/api/companies/SYNTH/analysis").json()
     assert a["ready"] is True
     assert a["outlook"]["plain_label"] and a["summary"]["headline"]
+    assert [h["key"] for h in a["horizons"]] == ["short", "mid", "long"]
     assert a["confidence"]["level"] != "High"  # 4 years + unspecified consolidation
     # Second call is served from cache and is identical.
     assert client.get("/api/companies/SYNTH/analysis").json()["outlook"] == a["outlook"]

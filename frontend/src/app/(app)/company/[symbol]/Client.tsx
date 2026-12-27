@@ -5,7 +5,7 @@ import { AdvancedAnalytics, MetricsGrid } from "@/components/company/Metrics";
 import { EvidenceProvider } from "@/components/company/Evidence";
 import { FinancialsView } from "@/components/company/Financials";
 import { ForecastView } from "@/components/company/Forecast";
-import { Factors, Findings, OutlookCard, Performance, Statements, Thesis, WhatItMeans } from "@/components/company/Overview";
+import { Factors, Findings, Horizons, OutlookCard, Performance, Statements, Thesis, WhatItMeans } from "@/components/company/Overview";
 import { PeerTable } from "@/components/company/Peers";
 import { ReportView } from "@/components/company/ReportView";
 import { ValuationView } from "@/components/company/Valuation";
@@ -154,6 +154,7 @@ export default function CompanyPage({ symbol: routeParam }: { symbol: string }) 
             {tab === "overview" && (
               <div className="space-y-6">
                 <OutlookCard a={analysis} report={report} />
+                <Horizons a={analysis} />
                 <Factors a={analysis} />
                 <div className="grid items-start gap-6 lg:grid-cols-2">
                   <div className="space-y-6">
