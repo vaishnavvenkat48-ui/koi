@@ -2,6 +2,11 @@
 
 > **This branch is for running KOI on your own Windows PC.** The live website is built from `deploy/render`.
 >
+> **Easiest:** [download KOI.zip](https://github.com/vaishnavvenkat48-ui/koi/releases/latest/download/KOI.zip) (105 MB, nothing to install),
+> extract it and double-click **Start KOI**.
+>
+> **From the source code:**
+>
 > 1. Install [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org) once: `winget install astral-sh.uv` and
 >    `winget install OpenJS.NodeJS.LTS`.
 > 2. On this page choose **Code → Download ZIP** and extract it, or run
